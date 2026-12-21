@@ -12,6 +12,12 @@ FastAPI web service that uses headless Camoufox — an anti-detect Firefox fork 
 
 Page fetches run on a pool of persistent browsers (`BROWSER_POOL_SIZE`, default `3`): each browser is recycled after 200 handled requests or an operational browser error, and gets a fresh page per request. When every browser is busy, up to `BROWSER_QUEUE_SIZE` requests (default `3`) may wait; a request that waits longer than 30 seconds returns `503` with `Retry-After: 30`.
 
+## Temporary Workspace and Cleanup
+
+Each service process creates an owned workspace at `<system temp>/firefox-reader/<pid>-<random>/`, sets `TMPDIR` to it, and holds an exclusive lock on its owner marker. Playwright profile and artifact directories for new browser launches stay inside that workspace. Each browser's artifact directory is removed after the browser closes or its launch fails.
+
+At startup and every 15 minutes, the service removes stale `playwright_firefoxdev_profile-*` and `playwright-artifacts-*` directories older than 1 hour, including legacy directories directly in the system temporary root. Active browser profiles, active worker artifact directories, and locked workspaces are preserved. Cleanup does not follow symlinks, logs failures without stopping the service, and removes the workspace on graceful shutdown.
+
 ## Docker
 
 ```bash
