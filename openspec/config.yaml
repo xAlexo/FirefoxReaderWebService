@@ -1,6 +1,9 @@
 schema: spec-driven
 
 # Project context (optional)
+context: |
+  Work in this workspace: do not create a worktree, branch, or pull request.
+  Run tests with `.venv/bin/python -m pytest -q` from the repository root; do not run `uv sync` or modify the shared `.venv`.
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
 # Keep general project documentation and discoverable codebase facts out.
