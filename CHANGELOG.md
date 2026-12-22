@@ -1,6 +1,27 @@
 # CHANGELOG
 
 
+## v0.14.0 (2026-12-22)
+
+### Features
+
+- Cleanup stale Playwright temp profiles (OpenSpec pilot for #655)
+  ([#19](https://github.com/xAlexo/FirefoxReaderWebService/pull/19),
+  [`1d64e13`](https://github.com/xAlexo/FirefoxReaderWebService/commit/1d64e1380fad3f6135bc7c5555bf30b79959c9f0))
+
+* chore: init openspec pilot
+
+* chore: add openspec project context
+
+* feat: cleanup stale Playwright temp profiles (OpenSpec pilot)
+
+* style: pin ruff format to single quotes and restore quote style
+
+---------
+
+Co-authored-by: agent <agent@local>
+
+
 ## v0.13.2 (2026-11-11)
 
 ### Bug Fixes
