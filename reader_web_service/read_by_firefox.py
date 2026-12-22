@@ -6,6 +6,7 @@ from camoufox.sync_api import Camoufox
 from loguru import logger as _log
 from playwright.sync_api import Error as PlaywrightError
 
+from reader_web_service import browser_temp
 from reader_web_service.proxy_router import get_proxy_for_host
 
 # Operational browser failures (navigation timeout, about:neterror from an
@@ -36,7 +37,7 @@ _READABILITY_PARSE = """
 """
 
 
-def _build_camoufox_kwargs():
+def _build_camoufox_kwargs(artifacts_dir=None):
     """Build Camoufox launch kwargs: headless, blocked images, SOCKS5 proxy.
 
     When a proxy is configured (default ``socks5h://127.0.0.1:9050`` from
@@ -48,6 +49,8 @@ def _build_camoufox_kwargs():
     """
     # The Docker image ships only the Linux font groups (see Dockerfile).
     kwargs = {'headless': True, 'block_images': True, 'i_know_what_im_doing': True, 'os': 'linux'}
+    if artifacts_dir is not None:
+        kwargs['artifacts_dir'] = str(artifacts_dir)
 
     proxy = get_proxy_for_host('')
     if proxy:
@@ -148,6 +151,7 @@ def read_by_firefox(url, reader=True):
     _log.debug(f'read_by_firefox: {url}')
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        artifacts_dir = browser_temp.acquire_artifact_dir()
         # ponytail: Camoufox() is a context manager — its __enter__ can raise
         # a PlaywrightError during launch (transient browser startup race),
         # and camoufox's own __enter__ teardown prevents session leaks (daijro/
@@ -157,7 +161,7 @@ def read_by_firefox(url, reader=True):
         # the Bugsink FIREFOX_READER_WEB_SERVICE-8 fix). The `with` block
         # guarantees browser close even when navigation raises.
         try:
-            with Camoufox(**_build_camoufox_kwargs()) as browser:
+            with Camoufox(**_build_camoufox_kwargs(artifacts_dir)) as browser:
                 return read_with_browser(browser, url, reader=reader)
         except _OPERATIONAL_EXCEPTIONS as e:
             # Operational failures (timeout, neterror, closed context) — retry
@@ -167,6 +171,8 @@ def read_by_firefox(url, reader=True):
         except Exception as e:
             sentry_sdk.capture_exception(e)
             return None
+        finally:
+            browser_temp.release_artifact_dir(artifacts_dir)
 
     return None
 

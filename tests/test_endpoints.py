@@ -1,6 +1,7 @@
 """Endpoint tests — lifespan builds a FakePool, so no Firefox or network is used."""
 
 import os
+import threading
 from unittest.mock import patch
 
 # Set env vars before importing the app (sentry/pyroscope init on import)
@@ -9,6 +10,7 @@ os.environ.setdefault('SENTRY_DSN', 'http://fake@localhost/1')
 import pytest
 from fastapi.testclient import TestClient
 
+from reader_web_service import browser_temp
 from reader_web_service.browser_pool import BrowserBusy
 
 
@@ -33,6 +35,21 @@ class FakePool:
 
     async def shutdown(self):
         self.shutdown_count += 1
+
+
+@pytest.fixture(autouse=True)
+def isolated_browser_temp(tmp_path):
+    """Keep workspace creation and sweeps inside pytest's temporary directory."""
+    browser_temp.shutdown_workspace()
+    system_temp = tmp_path / 'system-tmp'
+    system_temp.mkdir()
+    with (
+        patch.object(browser_temp, '_capture_system_temp', return_value=system_temp),
+        patch.object(browser_temp, '_external_live_browser_exists', return_value=False),
+        patch.object(browser_temp, '_live_process_references', return_value=False),
+    ):
+        yield system_temp
+    browser_temp.shutdown_workspace()
 
 
 @pytest.fixture
@@ -162,3 +179,56 @@ def test_lifespan_starts_and_shuts_down_the_pool_once():
             pool = app.state.browser_pool
             assert pool.start_count == 1
         assert pool.shutdown_count == 1
+
+
+def test_lifespan_orders_workspace_sweeps_pool_and_shutdown(monkeypatch):
+    """Workspace and sweeper start before the pool; sweeper stops before pool shutdown."""
+    from reader_web_service import __main__ as main_module
+
+    events = []
+    lock = threading.Lock()
+    sweep_threads = []
+    periodic = threading.Event()
+    after_shutdown = []
+    state = {}
+
+    def fake_sweep():
+        with lock:
+            events.append('sweep')
+            sweep_threads.append(threading.get_ident())
+            if state.get('shutdown_called'):
+                after_shutdown.append(True)
+            if len(sweep_threads) >= 2:
+                periodic.set()
+
+    class RecordingPool(FakePool):
+        async def start(self):
+            await super().start()
+            with lock:
+                events.append('pool_start')
+                state['start_thread'] = threading.get_ident()
+                state['workspace'] = browser_temp.get_workspace()
+
+        async def shutdown(self):
+            with lock:
+                events.append('pool_shutdown')
+                state['workspace_existed_at_shutdown'] = state['workspace'].exists()
+                state['sweeper_alive_at_shutdown'] = any(
+                    thread.name == 'browser-temp-sweeper' and thread.is_alive() for thread in threading.enumerate()
+                )
+                state['shutdown_called'] = True
+            await super().shutdown()
+
+    monkeypatch.setattr(browser_temp, 'sweep_stale', fake_sweep)
+    monkeypatch.setattr(browser_temp, 'SWEEP_INTERVAL_SECONDS', 0.05)
+    monkeypatch.setattr(main_module, 'BrowserPool', RecordingPool)
+
+    with TestClient(main_module.app):
+        assert periodic.wait(2), 'the periodic sweeper must run'
+        assert events[0] == 'sweep', 'the startup sweep must run before the pool starts'
+        assert all(thread != state['start_thread'] for thread in sweep_threads), 'sweeps must run off the event loop'
+
+    assert not after_shutdown, 'the sweeper must stop before pool shutdown'
+    assert state['sweeper_alive_at_shutdown'] is False
+    assert state['workspace_existed_at_shutdown'] is True, 'the workspace is removed after pool shutdown'
+    assert not state['workspace'].exists()

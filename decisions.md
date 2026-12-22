@@ -28,3 +28,11 @@
 - Rationale: Burst capacity needs both knobs together, and an env var that is silently ignored is worse than no env var.
 - Decided by: User.
 - Consequences: Waiting jobs cost no browser memory (a URL and a future), so a larger queue is cheap. Waiting time stays capped by `BROWSER_QUEUE_TIMEOUT_SECONDS = 30`; a request no worker starts within that window still gets HTTP 503.
+
+## 2026-12-22 — Pin Ruff formatter to single quotes
+
+- Context: The OpenSpec pilot (#461) ran `ruff format`; Ruff's default double-quote style rewrote the single-quoted codebase across touched files (PR #19).
+- Decision: Set `[tool.ruff.format] quote-style = "single"` in `pyproject.toml` and keep the codebase single-quoted.
+- Rationale: The project uses single quotes everywhere; without the setting `ruff format --check` fails on untouched code and reformatting creates noisy diffs.
+- Decided by: User ("я везде использую стиль с single").
+- Consequences: `ruff format` and `ruff format --check` match the existing style without quote churn; other projects need the same setting separately.

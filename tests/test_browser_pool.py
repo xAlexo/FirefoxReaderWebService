@@ -27,14 +27,16 @@ S: pool size validation — explicit size, BROWSER_POOL_SIZE override, clear
 
 import asyncio
 import os
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from playwright.sync_api import Error as PlaywrightError
 
-from reader_web_service import browser_pool
+from reader_web_service import browser_pool, browser_temp
 from reader_web_service.browser_pool import BrowserBusy, BrowserPool
 
 
@@ -69,8 +71,9 @@ class FakeBrowser:
 class FakeLaunch:
     """One Camoufox() context manager; records which thread entered/exited it."""
 
-    def __init__(self, browser):
+    def __init__(self, browser, enter_error=None):
         self.browser = browser
+        self.enter_error = enter_error
         self.enter_count = 0
         self.exit_count = 0
         self.enter_thread = None
@@ -79,6 +82,8 @@ class FakeLaunch:
     def __enter__(self):
         self.enter_count += 1
         self.enter_thread = threading.get_ident()
+        if self.enter_error is not None:
+            raise self.enter_error
         return self.browser
 
     def __exit__(self, *exc):
@@ -96,13 +101,15 @@ class FakeCamoufoxFactory:
 
     def __init__(self):
         self.browsers = []  # scripted per launch; a fresh FakeBrowser when empty
+        self.enter_errors = []
         self.launches = []
         self.kwargs = []
 
     def __call__(self, **kwargs):
         self.kwargs.append(kwargs)
         browser = self.browsers.pop(0) if self.browsers else FakeBrowser()
-        launch = FakeLaunch(browser)
+        enter_error = self.enter_errors.pop(0) if self.enter_errors else None
+        launch = FakeLaunch(browser, enter_error=enter_error)
         self.launches.append(launch)
         return launch
 
@@ -111,14 +118,23 @@ class PoolTestCase(unittest.IsolatedAsyncioTestCase):
     """Shared setup: fake Camoufox, stubbed Sentry, a pool that always shuts down."""
 
     async def asyncSetUp(self):
+        browser_temp.shutdown_workspace()
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.system_temp = Path(self.tempdir.name) / 'system-tmp'
+        self.system_temp.mkdir()
+        browser_temp.start_workspace(system_temp=self.system_temp)
         self.camoufox = FakeCamoufoxFactory()
         self.enterContext(patch.object(browser_pool, 'Camoufox', self.camoufox))
         self.sentry = self.enterContext(patch.object(browser_pool, 'sentry_sdk'))
         self.pool = None
 
     async def asyncTearDown(self):
-        if self.pool is not None:
-            await self.pool.shutdown()
+        try:
+            if self.pool is not None:
+                await self.pool.shutdown()
+        finally:
+            browser_temp.shutdown_workspace()
+            self.tempdir.cleanup()
 
     async def started_pool(self, size=1):
         self.pool = BrowserPool(size=size)
@@ -238,6 +254,131 @@ class FakeCamoufoxPoolTests(PoolTestCase):
         result = await pool.run('https://example.com', reader=False)
         self.assertEqual(result['title'], 'Page 0')
         self.assertEqual(len(self.camoufox.launches), 2, 'a recycled browser is replaced on the next job')
+
+    async def test_artifact_directory_released_on_browser_close_without_touching_profile(self):
+        pool = await self.started_pool(size=1)
+        workspace = browser_temp.get_workspace()
+        active_profile = workspace / 'playwright_firefoxdev_profile-active'
+        active_profile.mkdir()
+
+        await pool.run('https://example.com', reader=False)
+
+        artifact_dir = Path(self.camoufox.kwargs[0]['artifacts_dir'])
+        self.assertEqual(artifact_dir.parent, workspace)
+        self.assertTrue(artifact_dir.is_dir(), 'an active browser keeps its artifact directory')
+        self.assertTrue(active_profile.exists())
+
+        await pool.shutdown()
+        self.assertFalse(artifact_dir.exists(), 'closing the browser must remove its artifact directory')
+        self.assertTrue(active_profile.exists(), 'artifact cleanup must not touch active profiles')
+
+    async def test_operational_failure_releases_artifact_directory_before_retry(self):
+        bad = FakeBrowser(page_factory=lambda i: _page_with_goto_error(PlaywrightError('Target closed'), i))
+        good = FakeBrowser()
+        self.camoufox.browsers += [bad, good]
+        pool = await self.started_pool(size=1)
+        active_profile = browser_temp.get_workspace() / 'playwright_firefoxdev_profile-active'
+        active_profile.mkdir()
+
+        result = await pool.run('https://example.com', reader=False)
+
+        self.assertEqual(result['title'], 'Page 0')
+        first = Path(self.camoufox.kwargs[0]['artifacts_dir'])
+        second = Path(self.camoufox.kwargs[1]['artifacts_dir'])
+        self.assertFalse(first.exists(), 'a failed browser artifact directory must be removed before retry')
+        self.assertTrue(second.is_dir(), 'the retry browser keeps its own artifact directory')
+        self.assertTrue(active_profile.exists(), 'active profiles must not be touched')
+
+    async def test_launch_enter_failure_releases_artifact_directory_before_retry(self):
+        self.camoufox.enter_errors.append(PlaywrightError('Failed to launch browser'))
+        pool = await self.started_pool(size=1)
+
+        result = await pool.run('https://example.com', reader=False)
+
+        self.assertEqual(result['title'], 'Page 0')
+        first = Path(self.camoufox.kwargs[0]['artifacts_dir'])
+        second = Path(self.camoufox.kwargs[1]['artifacts_dir'])
+        self.assertFalse(first.exists(), 'a failed launch must remove its artifact directory')
+        self.assertTrue(second.is_dir())
+
+    async def test_exhausted_retries_release_all_artifact_directories(self):
+        for _ in range(3):
+            self.camoufox.browsers.append(
+                FakeBrowser(page_factory=lambda i: _page_with_goto_error(PlaywrightError('Target closed'), i))
+            )
+        pool = await self.started_pool(size=1)
+
+        self.assertIsNone(await pool.run('https://example.com', reader=False))
+
+        self.assertEqual(len(self.camoufox.kwargs), 3)
+        workspace = browser_temp.get_workspace()
+        for kwargs in self.camoufox.kwargs:
+            artifact_dir = Path(kwargs['artifacts_dir'])
+            self.assertEqual(artifact_dir.parent, workspace)
+            self.assertFalse(artifact_dir.exists(), 'exhausted retries must not leave artifact directories')
+
+    async def test_repeated_failed_launches_do_not_accumulate_stale_directories(self):
+        workspace = browser_temp.get_workspace()
+        old_age = browser_temp.GRACE_AGE_SECONDS + 60
+        old_time = time.time() - old_age
+        active_artifact = browser_temp.acquire_artifact_dir()
+        os.utime(active_artifact, (old_time, old_time))
+
+        leaked_dirs = []
+
+        class LeakyLaunch:
+            enter_error = None
+            exit_count = 0
+
+            def __enter__(self):
+                index = len(leaked_dirs)
+                for prefix in browser_temp.PLAYWRIGHT_PREFIXES:
+                    path = Path(os.environ['TMPDIR']) / f'{prefix}{index}'
+                    path.mkdir()
+                    (path / 'marker').write_text('x')
+                    os.utime(path, (old_time, old_time))
+                    leaked_dirs.append(path)
+                raise PlaywrightError('Failed to launch browser')
+
+            def __exit__(self, *exc):
+                self.exit_count += 1
+                return False
+
+        class LeakyFactory:
+            def __init__(self):
+                self.kwargs = []
+
+            def __call__(self, **kwargs):
+                self.kwargs.append(kwargs)
+                return LeakyLaunch()
+
+        factory = LeakyFactory()
+        with (
+            patch.object(browser_pool, 'Camoufox', factory),
+            patch.object(browser_temp, '_live_process_references', lambda path: False),
+            patch.object(browser_temp, '_external_live_browser_exists', lambda: False),
+        ):
+            pool = await self.started_pool(size=1)
+
+            for _ in range(2):
+                self.assertIsNone(await pool.run('https://example.com', reader=False))
+
+            self.assertEqual(len(factory.kwargs), browser_pool.MAX_ATTEMPTS * 2)
+            self.assertTrue(leaked_dirs, 'the fake launches created leaked Playwright directories')
+            for kwargs in factory.kwargs:
+                self.assertFalse(Path(kwargs['artifacts_dir']).exists())
+
+            browser_temp.sweep_stale(now=time.time() + 60)
+
+        stale_remaining = [
+            entry.name
+            for entry in workspace.iterdir()
+            if entry.name.startswith(browser_temp.PLAYWRIGHT_PREFIXES) and entry != active_artifact
+        ]
+        self.assertEqual(stale_remaining, [], 'failed launches must not leave stale directories after sweep')
+        self.assertTrue(active_artifact.exists(), 'the active worker artifact directory must remain')
+        browser_temp.release_artifact_dir(active_artifact)
+        self.assertFalse(active_artifact.exists())
 
 
 class WorkerPoolTests(PoolTestCase):

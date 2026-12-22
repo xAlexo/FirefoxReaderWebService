@@ -42,6 +42,7 @@ P10: about:neterror on first attempt, normal page on second → data from 2nd
 """
 
 import os
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 os.environ.setdefault('SENTRY_DSN', 'http://fake@localhost/1')
@@ -63,7 +64,7 @@ class MockCamoufoxContext(MagicMock):
 
 
 @pytest.fixture
-def patched_camoufox():
+def patched_camoufox(tmp_path):
     """Patch read_by_firefox.Camoufox so no real browser launches.
 
     Tests pre-seed `mock_cm.browsers` with the MagicMock browser(s) they want
@@ -71,38 +72,47 @@ def patched_camoufox():
     a fresh MagicMock is created automatically. `mock_cm.entered` /
     `mock_cm.exited` track every browser actually entered/exited.
     """
-    with patch('reader_web_service.read_by_firefox.Camoufox') as mock_cm:
-        mock_cm.browsers = []  # queue: tests pre-seed browsers here
-        mock_cm.entered = []  # history: every browser actually entered
-        mock_cm.exited = []  # history: every browser actually exited
-        mock_cm.enter_side_effect = None  # optional: [exc, ...] raise on __enter__ by index
+    from reader_web_service import browser_temp
 
-        # Wire __enter__/__exit__ on the instance MagicMock returned by Camoufox().
-        # enter_side_effect: list of exceptions (or None) raised on __enter__ by
-        # attempt index — a not-None entry raises instead of entering a browser.
-        def _enter(*args, **kwargs):
-            effects = mock_cm.enter_side_effect
-            if effects is not None:
-                n = mock_cm._enter_invocations
-                mock_cm._enter_invocations += 1
-                if n < len(effects) and effects[n] is not None:
-                    raise effects[n]
-            if mock_cm.browsers:
-                b = mock_cm.browsers.pop(0)
-            else:
-                b = MagicMock()
-            mock_cm.entered.append(b)
-            return b
+    browser_temp.shutdown_workspace()
+    system_temp = tmp_path / 'system-tmp'
+    system_temp.mkdir()
+    browser_temp.start_workspace(system_temp=system_temp)
+    try:
+        with patch('reader_web_service.read_by_firefox.Camoufox') as mock_cm:
+            mock_cm.browsers = []  # queue: tests pre-seed browsers here
+            mock_cm.entered = []  # history: every browser actually entered
+            mock_cm.exited = []  # history: every browser actually exited
+            mock_cm.enter_side_effect = None  # optional: [exc, ...] raise on __enter__ by index
 
-        def _exit(*args, **kwargs):
-            if mock_cm.entered:
-                mock_cm.exited.append(mock_cm.entered[-1])
-            return False
+            # Wire __enter__/__exit__ on the instance MagicMock returned by Camoufox().
+            # enter_side_effect: list of exceptions (or None) raised on __enter__ by
+            # attempt index — a not-None entry raises instead of entering a browser.
+            def _enter(*args, **kwargs):
+                effects = mock_cm.enter_side_effect
+                if effects is not None:
+                    n = mock_cm._enter_invocations
+                    mock_cm._enter_invocations += 1
+                    if n < len(effects) and effects[n] is not None:
+                        raise effects[n]
+                if mock_cm.browsers:
+                    b = mock_cm.browsers.pop(0)
+                else:
+                    b = MagicMock()
+                mock_cm.entered.append(b)
+                return b
 
-        mock_cm._enter_invocations = 0
-        mock_cm.return_value.__enter__.side_effect = _enter
-        mock_cm.return_value.__exit__.side_effect = _exit
-        yield mock_cm
+            def _exit(*args, **kwargs):
+                if mock_cm.entered:
+                    mock_cm.exited.append(mock_cm.entered[-1])
+                return False
+
+            mock_cm._enter_invocations = 0
+            mock_cm.return_value.__enter__.side_effect = _enter
+            mock_cm.return_value.__exit__.side_effect = _exit
+            yield mock_cm
+    finally:
+        browser_temp.shutdown_workspace()
 
 
 def _good_page(title='Example Domain', content='<div>hi</div>', url='https://example.com'):
@@ -140,6 +150,8 @@ def test_navigation_timeout_not_captured_to_sentry(patched_camoufox, sentry_spy)
         f'should have tried {MAX_ATTEMPTS} times (one browser per attempt)'
     )
     assert len(patched_camoufox.exited) == MAX_ATTEMPTS, "every attempt's browser must be exited"
+    for call in patched_camoufox.call_args_list:
+        assert not Path(call.kwargs['artifacts_dir']).exists(), 'exhausted retries must not leave artifact directories'
 
 
 def test_closed_context_not_captured_to_sentry(patched_camoufox, sentry_spy):
@@ -316,6 +328,57 @@ def test_constructor_failure_retries_no_sentry(patched_camoufox, sentry_spy):
     )
     assert len(patched_camoufox.entered) == 1, 'exactly 1 successful launch (2nd call)'
     assert len(patched_camoufox.exited) == 1, "successful attempt's browser must be exited"
+
+
+def test_standalone_artifact_directory_is_active_during_launch_and_released(patched_camoufox, sentry_spy):
+    """Standalone launch assigns an active artifact directory under the workspace and removes it."""
+    from pathlib import Path
+
+    from reader_web_service import browser_temp
+    from reader_web_service.read_by_firefox import read_by_firefox
+
+    good = MagicMock()
+    good.new_page.return_value = _good_page()
+    patched_camoufox.browsers.append(good)
+    seen = []
+    original_enter = patched_camoufox.return_value.__enter__.side_effect
+
+    def enter(*args, **kwargs):
+        artifact_dir = patched_camoufox.call_args.kwargs['artifacts_dir']
+        seen.append((Path(artifact_dir).is_dir(), browser_temp._is_active_artifact(artifact_dir)))
+        return original_enter(*args, **kwargs)
+
+    patched_camoufox.return_value.__enter__.side_effect = enter
+
+    result = read_by_firefox('https://example.com', reader=False)
+
+    assert result is not None
+    artifact_dir = Path(patched_camoufox.call_args.kwargs['artifacts_dir'])
+    assert artifact_dir.parent == browser_temp.get_workspace()
+    assert seen == [(True, True)], 'artifact directory must exist and be active before launch'
+    assert not artifact_dir.exists(), 'artifact directory must be removed after browser close'
+
+
+def test_standalone_failed_launch_releases_artifact_directory(patched_camoufox, sentry_spy):
+    """A failed __enter__ releases its artifact directory before the retry launch."""
+    from pathlib import Path
+
+    from reader_web_service import browser_temp
+    from reader_web_service.read_by_firefox import read_by_firefox
+
+    good = MagicMock()
+    good.new_page.return_value = _good_page()
+    patched_camoufox.browsers.append(good)
+    patched_camoufox.enter_side_effect = [PlaywrightError('Failed to launch browser')]
+
+    result = read_by_firefox('https://example.com', reader=False)
+
+    assert result is not None
+    workspace = browser_temp.get_workspace()
+    artifact_dirs = [Path(call.kwargs['artifacts_dir']) for call in patched_camoufox.call_args_list]
+    assert len(artifact_dirs) == 2
+    assert all(path.parent == workspace for path in artifact_dirs)
+    assert all(not path.exists() for path in artifact_dirs)
 
 
 def test_readability_load_failure_returns_none_no_sentry(patched_camoufox, sentry_spy):

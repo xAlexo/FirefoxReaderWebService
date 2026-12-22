@@ -1,5 +1,7 @@
+import asyncio
 import os
 import re
+import threading
 from contextlib import asynccontextmanager
 from json import dumps
 
@@ -9,6 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from loguru import logger as _log
 
+from reader_web_service import browser_temp
 from reader_web_service.browser_pool import BROWSER_QUEUE_TIMEOUT_SECONDS, BrowserBusy, BrowserPool
 
 sentry_sdk.init(os.environ['SENTRY_DSN'])
@@ -24,15 +27,48 @@ except ImportError:
     pass
 
 
+async def _run_sweep():
+    try:
+        await asyncio.to_thread(browser_temp.sweep_stale)
+    except Exception as e:
+        _log.warning(f'browser temporary directory sweep failed: {e}')
+
+
+def _sweep_loop(stop_event):
+    while not stop_event.wait(browser_temp.SWEEP_INTERVAL_SECONDS):
+        try:
+            browser_temp.sweep_stale()
+        except Exception as e:
+            _log.warning(f'browser temporary directory sweep failed: {e}')
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    pool = BrowserPool()
+    browser_temp.start_workspace()
+    sweeper_stop = threading.Event()
+    sweeper = None
+    pool = None
     try:
+        await _run_sweep()
+        thread = threading.Thread(
+            target=_sweep_loop,
+            args=(sweeper_stop,),
+            name='browser-temp-sweeper',
+            daemon=True,
+        )
+        thread.start()
+        sweeper = thread
+        pool = BrowserPool()
         await pool.start()
         app.state.browser_pool = pool
         yield
     finally:
-        await pool.shutdown()
+        if sweeper is not None:
+            sweeper_stop.set()
+            await asyncio.to_thread(sweeper.join)
+        if pool is not None:
+            await pool.shutdown()
+        browser_temp.shutdown_workspace()
 
 
 app = FastAPI(lifespan=lifespan)

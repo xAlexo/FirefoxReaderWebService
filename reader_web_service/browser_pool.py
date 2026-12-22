@@ -16,6 +16,7 @@ import sentry_sdk
 from camoufox.sync_api import Camoufox
 from loguru import logger as _log
 
+from reader_web_service import browser_temp
 from reader_web_service.read_by_firefox import (
     _OPERATIONAL_EXCEPTIONS,
     MAX_ATTEMPTS,
@@ -188,6 +189,7 @@ class BrowserPool:
         local = self._local
         local.cm = None
         local.browser = None
+        local.artifact_dir = None
         local.jobs = 0
         while True:
             job = self._queue.get()
@@ -216,7 +218,8 @@ class BrowserPool:
                     # The proxy is chosen here and stays fixed for this
                     # browser's whole life (ruling: rotation per launch, not
                     # per request).
-                    local.cm = Camoufox(**_build_camoufox_kwargs())
+                    local.artifact_dir = browser_temp.acquire_artifact_dir()
+                    local.cm = Camoufox(**_build_camoufox_kwargs(artifacts_dir=local.artifact_dir))
                     local.browser = local.cm.__enter__()
                 return read_with_browser(local.browser, job.url, reader=job.reader)
             except _OPERATIONAL_EXCEPTIONS as e:
@@ -235,8 +238,14 @@ class BrowserPool:
         local.jobs = 0
         cm = local.cm
         local.cm = None
-        if cm is not None:
-            try:
-                cm.__exit__(None, None, None)
-            except Exception as e:
-                _log.debug(f'browser close failed: {e}')
+        artifact_dir = local.artifact_dir
+        local.artifact_dir = None
+        try:
+            if cm is not None:
+                try:
+                    cm.__exit__(None, None, None)
+                except Exception as e:
+                    _log.debug(f'browser close failed: {e}')
+        finally:
+            if artifact_dir is not None:
+                browser_temp.release_artifact_dir(artifact_dir)
