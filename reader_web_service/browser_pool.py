@@ -39,25 +39,25 @@ def _validated_size(size):
     Non-integer, zero, and negative sizes are rejected with a clear ValueError.
     """
     if size is None:
-        raw = os.getenv("BROWSER_POOL_SIZE", "3")
+        raw = os.getenv('BROWSER_POOL_SIZE', '3')
         try:
             size = int(raw)
         except ValueError:
-            raise ValueError(f"BROWSER_POOL_SIZE must be an integer, got {raw!r}") from None
+            raise ValueError(f'BROWSER_POOL_SIZE must be an integer, got {raw!r}') from None
     if not isinstance(size, int) or size < 1:
-        raise ValueError(f"BrowserPool size must be a positive integer, got {size!r}")
+        raise ValueError(f'BrowserPool size must be a positive integer, got {size!r}')
     return size
 
 
 def _validated_queue_size():
     """Resolve the waiting-queue depth from ``BROWSER_QUEUE_SIZE`` (default 3)."""
-    raw = os.getenv("BROWSER_QUEUE_SIZE", str(BROWSER_QUEUE_SIZE))
+    raw = os.getenv('BROWSER_QUEUE_SIZE', str(BROWSER_QUEUE_SIZE))
     try:
         size = int(raw)
     except ValueError:
-        raise ValueError(f"BROWSER_QUEUE_SIZE must be an integer, got {raw!r}") from None
+        raise ValueError(f'BROWSER_QUEUE_SIZE must be an integer, got {raw!r}') from None
     if size < 1:
-        raise ValueError(f"BROWSER_QUEUE_SIZE must be a positive integer, got {size!r}")
+        raise ValueError(f'BROWSER_QUEUE_SIZE must be a positive integer, got {size!r}')
     return size
 
 
@@ -75,24 +75,24 @@ class _Job:
         self.reader = reader
         self._loop = loop
         self._lock = threading.Lock()
-        self._state = "queued"
+        self._state = 'queued'
         self.started = loop.create_future()  # resolved once a worker owns the job
         self.done = loop.create_future()  # the operation's result or error
 
     def try_start(self):
         """Worker claims the job; False if the caller abandoned it while queued."""
         with self._lock:
-            if self._state != "queued":
+            if self._state != 'queued':
                 return False
-            self._state = "started"
+            self._state = 'started'
         self._settle(self.started, None)
         return True
 
     def abandon(self):
         """Caller stops waiting; True when the job will be skipped."""
         with self._lock:
-            if self._state == "queued":
-                self._state = "abandoned"
+            if self._state == 'queued':
+                self._state = 'abandoned'
                 return True
             return False
 
@@ -143,11 +143,11 @@ class BrowserPool:
         job = _Job(url, reader, loop)
         with self._enqueue_lock:
             if self._closed:
-                raise RuntimeError("BrowserPool is shut down")
+                raise RuntimeError('BrowserPool is shut down')
             try:
                 self._queue.put_nowait(job)
             except queue.Full:
-                raise BrowserBusy("browser pool queue is full") from None
+                raise BrowserBusy('browser pool queue is full') from None
         try:
             await asyncio.wait_for(job.started, BROWSER_QUEUE_TIMEOUT_SECONDS)
         except TimeoutError:
@@ -155,7 +155,7 @@ class BrowserPool:
             # race exactly when a worker already owns the job — then we still
             # wait for its result: processing time is not covered here.
             if job.abandon():
-                raise BrowserBusy(f"no worker started the job within {BROWSER_QUEUE_TIMEOUT_SECONDS}s") from None
+                raise BrowserBusy(f'no worker started the job within {BROWSER_QUEUE_TIMEOUT_SECONDS}s') from None
         except asyncio.CancelledError:
             job.abandon()  # skipped if still queued; a started job keeps running
             raise
@@ -223,7 +223,7 @@ class BrowserPool:
                     local.browser = local.cm.__enter__()
                 return read_with_browser(local.browser, job.url, reader=job.reader)
             except _OPERATIONAL_EXCEPTIONS as e:
-                _log.debug(f"operational browser failure (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
+                _log.debug(f'operational browser failure (attempt {attempt}/{MAX_ATTEMPTS}): {e}')
                 self._discard_browser()  # close and replace before the retry
             except Exception as e:
                 sentry_sdk.capture_exception(e)
@@ -245,7 +245,7 @@ class BrowserPool:
                 try:
                     cm.__exit__(None, None, None)
                 except Exception as e:
-                    _log.debug(f"browser close failed: {e}")
+                    _log.debug(f'browser close failed: {e}')
         finally:
             if artifact_dir is not None:
                 browser_temp.release_artifact_dir(artifact_dir)

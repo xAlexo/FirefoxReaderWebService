@@ -18,7 +18,7 @@ from reader_web_service.proxy_router import get_proxy_for_host
 _OPERATIONAL_EXCEPTIONS = (PlaywrightError,)
 MAX_ATTEMPTS = 3
 
-READABILITY_URL = "https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/Readability.js"
+READABILITY_URL = 'https://cdn.jsdelivr.net/npm/@mozilla/readability@0.5.0/Readability.js'
 
 _READABILITY_PARSE = """
 () => {
@@ -48,14 +48,14 @@ def _build_camoufox_kwargs(artifacts_dir=None):
     at the Tor proxy, preventing DNS leaks.
     """
     # The Docker image ships only the Linux font groups (see Dockerfile).
-    kwargs = {"headless": True, "block_images": True, "i_know_what_im_doing": True, "os": "linux"}
+    kwargs = {'headless': True, 'block_images': True, 'i_know_what_im_doing': True, 'os': 'linux'}
     if artifacts_dir is not None:
-        kwargs["artifacts_dir"] = str(artifacts_dir)
+        kwargs['artifacts_dir'] = str(artifacts_dir)
 
-    proxy = get_proxy_for_host("")
+    proxy = get_proxy_for_host('')
     if proxy:
         parsed = urlparse(proxy)
-        host = parsed.hostname or "127.0.0.1"
+        host = parsed.hostname or '127.0.0.1'
         port = parsed.port or 9050
         # socks5h:// is not a Playwright proxy scheme — Firefox's Juggler
         # driver (toJugglerProxyOptions) matches only socks4:/socks5:/http:/
@@ -64,18 +64,18 @@ def _build_camoufox_kwargs(artifacts_dir=None):
         # "Socks version 67 not recognized" — 67 = ASCII 'C'). Normalise to
         # socks5; the remote-DNS semantics of the 'h' suffix are preserved via
         # network.proxy.socks_remote_dns below.
-        scheme = parsed.scheme or "socks5"
-        if scheme == "socks5h":
-            scheme = "socks5"
-        proxy_dict = {"server": f"{scheme}://{host}:{port}"}
+        scheme = parsed.scheme or 'socks5'
+        if scheme == 'socks5h':
+            scheme = 'socks5'
+        proxy_dict = {'server': f'{scheme}://{host}:{port}'}
         if parsed.username:
-            proxy_dict["username"] = parsed.username
-            proxy_dict["password"] = parsed.password or ""
-        kwargs["proxy"] = proxy_dict
+            proxy_dict['username'] = parsed.username
+            proxy_dict['password'] = parsed.password or ''
+        kwargs['proxy'] = proxy_dict
         # socks5h:// (remote DNS) is not a Playwright scheme; emulate it via
         # the Firefox preference so DNS resolves at the Tor proxy, not locally.
-        kwargs["firefox_user_prefs"] = {"network.proxy.socks_remote_dns": True}
-        _log.debug(f"Camoufox SOCKS5 proxy: {host}:{port}")
+        kwargs['firefox_user_prefs'] = {'network.proxy.socks_remote_dns': True}
+        _log.debug(f'Camoufox SOCKS5 proxy: {host}:{port}')
 
     return kwargs
 
@@ -84,8 +84,8 @@ def read_with_browser(browser, url, reader=True):
     """Read one page via an already-open browser. Closes its page on success
     and error. Raises PlaywrightError on operational failures — retries and
     browser launch are the caller's job."""
-    if "://" not in url:
-        url = f"http://{url}"
+    if '://' not in url:
+        url = f'http://{url}'
 
     page = browser.new_page()
     try:
@@ -94,17 +94,17 @@ def read_with_browser(browser, url, reader=True):
         # Bugsink FIREFOX_READER_WEB_SERVICE-1.
         page.set_default_navigation_timeout(30_000)
 
-        _log.debug(f"Opening: {url}")
+        _log.debug(f'Opening: {url}')
         page.goto(url)
 
         # ponytail: unlike Selenium, Playwright's goto can resolve
         # an about:neterror page without raising (e.g. dead Tor
         # node). Undetected, /ping and /ip would false-positive on
         # Firefox's error page. Treat it as an operational failure.
-        if page.url.startswith("about:neterror"):
-            raise PlaywrightError(f"Reached error page: {page.url}")
+        if page.url.startswith('about:neterror'):
+            raise PlaywrightError(f'Reached error page: {page.url}')
 
-        _log.debug("Opened")
+        _log.debug('Opened')
 
         if reader:
             # ponytail: 5s ceiling on the CDN load+parse — a hung
@@ -113,28 +113,28 @@ def read_with_browser(browser, url, reader=True):
             try:
                 page.add_script_tag(url=READABILITY_URL)
             except Exception as e:
-                _log.debug("Readability.js failed to load")
-                _log.debug(f"{e}")
+                _log.debug('Readability.js failed to load')
+                _log.debug(f'{e}')
                 return None
 
             try:
                 result = page.evaluate(_READABILITY_PARSE)
                 if not result:
-                    _log.debug("Reader not found")
+                    _log.debug('Reader not found')
                     return None
-                _log.debug("Reader found")
+                _log.debug('Reader found')
                 return json.loads(result)
             except Exception as e:
-                _log.debug("Reader parse failed")
-                _log.debug(f"{e}")
+                _log.debug('Reader parse failed')
+                _log.debug(f'{e}')
                 return None
 
         return {
             # ponytail: page.title() returns '' when the page has no
             # <title> tag, instead of raising — matches the Bugsink
             # FIREFOX_READER_WEB_SERVICE-4 fix.
-            "title": page.title(),
-            "content": page.inner_html("body"),
+            'title': page.title(),
+            'content': page.inner_html('body'),
         }
     finally:
         # Cleanup must not mask the outcome: an error from page.close() must
@@ -144,11 +144,11 @@ def read_with_browser(browser, url, reader=True):
         try:
             page.close()
         except Exception as e:
-            _log.debug(f"page close failed: {e}")
+            _log.debug(f'page close failed: {e}')
 
 
 def read_by_firefox(url, reader=True):
-    _log.debug(f"read_by_firefox: {url}")
+    _log.debug(f'read_by_firefox: {url}')
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         artifacts_dir = browser_temp.acquire_artifact_dir()
@@ -167,7 +167,7 @@ def read_by_firefox(url, reader=True):
             # Operational failures (timeout, neterror, closed context) — retry
             # on a fresh browser, no Sentry capture. These are expected in
             # production.
-            _log.debug(f"operational browser failure (attempt {attempt}/{MAX_ATTEMPTS}): {e}")
+            _log.debug(f'operational browser failure (attempt {attempt}/{MAX_ATTEMPTS}): {e}')
         except Exception as e:
             sentry_sdk.capture_exception(e)
             return None
@@ -177,5 +177,5 @@ def read_by_firefox(url, reader=True):
     return None
 
 
-if __name__ == "__main__":
-    print(read_by_firefox("http://ifconfig.me/", False))
+if __name__ == '__main__':
+    print(read_by_firefox('http://ifconfig.me/', False))

@@ -17,11 +17,11 @@ from pathlib import Path
 
 from loguru import logger as _log
 
-PLAYWRIGHT_PROFILE_PREFIX = "playwright_firefoxdev_profile-"
-PLAYWRIGHT_ARTIFACTS_PREFIX = "playwright-artifacts-"
+PLAYWRIGHT_PROFILE_PREFIX = 'playwright_firefoxdev_profile-'
+PLAYWRIGHT_ARTIFACTS_PREFIX = 'playwright-artifacts-'
 PLAYWRIGHT_PREFIXES = (PLAYWRIGHT_PROFILE_PREFIX, PLAYWRIGHT_ARTIFACTS_PREFIX)
-WORKSPACE_PARENT = "firefox-reader"
-OWNER_LOCK = ".owner.lock"
+WORKSPACE_PARENT = 'firefox-reader'
+OWNER_LOCK = '.owner.lock'
 GRACE_AGE_SECONDS = 60 * 60
 SWEEP_INTERVAL_SECONDS = 15 * 60
 
@@ -58,7 +58,7 @@ def start_workspace(system_temp=None):
         root = Path(os.path.realpath(system_temp)) if system_temp is not None else _capture_system_temp()
         workspaces_root = root / WORKSPACE_PARENT
         workspaces_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        workspace = Path(tempfile.mkdtemp(prefix=f"{os.getpid()}-", dir=workspaces_root))
+        workspace = Path(tempfile.mkdtemp(prefix=f'{os.getpid()}-', dir=workspaces_root))
         marker = workspace / OWNER_LOCK
         fd = os.open(marker, os.O_RDWR | os.O_CREAT, 0o600)
         try:
@@ -68,12 +68,12 @@ def start_workspace(system_temp=None):
             shutil.rmtree(workspace, ignore_errors=True)
             raise
 
-        _previous_tmpdir = os.environ.get("TMPDIR")
+        _previous_tmpdir = os.environ.get('TMPDIR')
         _previous_tempdir = tempfile.tempdir
         _system_temp = root
         _workspace = workspace
         _workspace_lock_fd = fd
-        os.environ["TMPDIR"] = str(workspace)
+        os.environ['TMPDIR'] = str(workspace)
         tempfile.tempdir = str(workspace)
         return workspace
 
@@ -89,7 +89,7 @@ def get_workspace():
 def acquire_artifact_dir():
     """Reserve and register an artifact directory for one browser launch."""
     workspace = get_workspace()
-    path = workspace / f"{PLAYWRIGHT_ARTIFACTS_PREFIX}{secrets.token_hex(8)}"
+    path = workspace / f'{PLAYWRIGHT_ARTIFACTS_PREFIX}{secrets.token_hex(8)}'
     candidate = _norm_path(path)
     with _active_lock:
         _active_artifacts.add(candidate)
@@ -112,17 +112,17 @@ def release_artifact_dir(path):
     except FileNotFoundError:
         return
     except OSError as e:
-        _log.warning(f"browser artifact cleanup failed for {candidate}: {e}")
+        _log.warning(f'browser artifact cleanup failed for {candidate}: {e}')
         return
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-        _log.warning(f"refusing to remove unsafe browser artifact path {candidate}")
+        _log.warning(f'refusing to remove unsafe browser artifact path {candidate}')
         return
     try:
         shutil.rmtree(candidate)
     except FileNotFoundError:
         pass
     except Exception as e:
-        _log.warning(f"browser artifact cleanup failed for {candidate}: {e}")
+        _log.warning(f'browser artifact cleanup failed for {candidate}: {e}')
 
 
 def _is_active_artifact(path):
@@ -143,7 +143,7 @@ def shutdown_workspace():
         except FileNotFoundError:
             pass
         except Exception as e:
-            _log.warning(f"browser workspace cleanup failed for {workspace}: {e}")
+            _log.warning(f'browser workspace cleanup failed for {workspace}: {e}')
         finally:
             if fd is not None:
                 os.close(fd)
@@ -152,9 +152,9 @@ def shutdown_workspace():
             else:
                 tempfile.tempdir = _previous_tempdir
             if _previous_tmpdir is None:
-                os.environ.pop("TMPDIR", None)
+                os.environ.pop('TMPDIR', None)
             else:
-                os.environ["TMPDIR"] = _previous_tmpdir
+                os.environ['TMPDIR'] = _previous_tmpdir
             with _active_lock:
                 _active_artifacts.clear()
             _system_temp = None
@@ -172,7 +172,7 @@ def _reap_dead_workspaces(system_temp, now, grace_age=GRACE_AGE_SECONDS):
     except FileNotFoundError:
         return
     except OSError as e:
-        _log.warning(f"browser workspace sweep failed for {workspaces_root}: {e}")
+        _log.warning(f'browser workspace sweep failed for {workspaces_root}: {e}')
         return
 
     for entry in entries:
@@ -187,7 +187,7 @@ def _reap_dead_workspaces(system_temp, now, grace_age=GRACE_AGE_SECONDS):
                 continue
             marker = os.path.join(entry.path, OWNER_LOCK)
             marker_existed = os.path.exists(marker)
-            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0)
             fd = os.open(marker, flags, 0o600)
             try:
                 try:
@@ -204,26 +204,26 @@ def _reap_dead_workspaces(system_temp, now, grace_age=GRACE_AGE_SECONDS):
         except FileNotFoundError:
             continue
         except Exception as e:
-            _log.warning(f"browser workspace cleanup failed for {entry.path}: {e}")
+            _log.warning(f'browser workspace cleanup failed for {entry.path}: {e}')
 
 
 def _read_process_list():
     try:
-        names = os.listdir("/proc")
+        names = os.listdir('/proc')
     except OSError as e:
-        raise ProcessMetadataError(f"cannot list /proc: {e}") from e
+        raise ProcessMetadataError(f'cannot list /proc: {e}') from e
     processes = []
     for name in names:
         if not name.isdigit():
             continue
         pid = int(name)
         try:
-            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+            raw = Path(f'/proc/{pid}/cmdline').read_bytes()
         except (FileNotFoundError, ProcessLookupError):
             continue
         except OSError as e:
-            raise ProcessMetadataError(f"cannot read cmdline for pid {pid}: {e}") from e
-        tokens = tuple(part.decode(errors="replace") for part in raw.split(b"\0") if part)
+            raise ProcessMetadataError(f'cannot read cmdline for pid {pid}: {e}') from e
+        tokens = tuple(part.decode(errors='replace') for part in raw.split(b'\0') if part)
         processes.append((pid, tokens))
     return processes
 
@@ -232,28 +232,28 @@ def _looks_like_browser(tokens):
     for token in tokens:
         lowered = token.lower()
         name = os.path.basename(lowered)
-        if "firefox" in name or "camoufox" in name:
+        if 'firefox' in name or 'camoufox' in name:
             return True
-        if "/playwright/driver/" in lowered or "playwright-core" in lowered:
+        if '/playwright/driver/' in lowered or 'playwright-core' in lowered:
             return True
     return False
 
 
 def _read_fd_targets(pid):
     try:
-        fds = os.listdir(f"/proc/{pid}/fd")
+        fds = os.listdir(f'/proc/{pid}/fd')
     except (FileNotFoundError, ProcessLookupError):
         return []
     except OSError as e:
-        raise ProcessMetadataError(f"cannot list file descriptors for pid {pid}: {e}") from e
+        raise ProcessMetadataError(f'cannot list file descriptors for pid {pid}: {e}') from e
     targets = []
     for fd in fds:
         try:
-            targets.append(os.readlink(f"/proc/{pid}/fd/{fd}"))
+            targets.append(os.readlink(f'/proc/{pid}/fd/{fd}'))
         except (FileNotFoundError, ProcessLookupError):
             continue
         except OSError as e:
-            raise ProcessMetadataError(f"cannot read file descriptor for pid {pid}: {e}") from e
+            raise ProcessMetadataError(f'cannot read file descriptor for pid {pid}: {e}') from e
     return targets
 
 
@@ -263,10 +263,10 @@ def _token_matches_path(token, candidate):
         index = token.find(candidate, start)
         if index == -1:
             return False
-        before = token[index - 1] if index else ""
+        before = token[index - 1] if index else ''
         end = index + len(candidate)
-        after = token[end] if end < len(token) else ""
-        if before in ("", "=", ":") and after in ("", os.sep):
+        after = token[end] if end < len(token) else ''
+        if before in ('', '=', ':') and after in ('', os.sep):
             return True
         start = index + 1
 
@@ -277,7 +277,7 @@ def _live_process_references(path):
     try:
         processes = _read_process_list()
     except ProcessMetadataError as e:
-        _log.debug(f"skipping browser cleanup, process metadata unavailable: {e}")
+        _log.debug(f'skipping browser cleanup, process metadata unavailable: {e}')
         return True
     for pid, tokens in processes:
         if any(_token_matches_path(token, candidate) for token in tokens):
@@ -287,7 +287,7 @@ def _live_process_references(path):
         try:
             targets = _read_fd_targets(pid)
         except ProcessMetadataError as e:
-            _log.debug(f"skipping browser cleanup, process metadata unavailable for pid {pid}: {e}")
+            _log.debug(f'skipping browser cleanup, process metadata unavailable for pid {pid}: {e}')
             return True
         if any(_token_matches_path(target, candidate) for target in targets):
             return True
@@ -296,19 +296,19 @@ def _live_process_references(path):
 
 def _read_ppid(pid):
     try:
-        data = Path(f"/proc/{pid}/stat").read_text()
+        data = Path(f'/proc/{pid}/stat').read_text()
     except (FileNotFoundError, ProcessLookupError):
         return None
     except OSError as e:
-        raise ProcessMetadataError(f"cannot read process stat for pid {pid}: {e}") from e
-    end = data.rfind(")")
+        raise ProcessMetadataError(f'cannot read process stat for pid {pid}: {e}') from e
+    end = data.rfind(')')
     if end == -1:
-        raise ProcessMetadataError(f"malformed process stat for pid {pid}")
+        raise ProcessMetadataError(f'malformed process stat for pid {pid}')
     fields = data[end + 2 :].split()
     try:
         return int(fields[1])
     except (IndexError, ValueError) as e:
-        raise ProcessMetadataError(f"malformed process stat for pid {pid}") from e
+        raise ProcessMetadataError(f'malformed process stat for pid {pid}') from e
 
 
 def _is_descendant(pid, ancestor):
@@ -327,7 +327,7 @@ def _external_live_browser_exists():
     try:
         processes = _read_process_list()
     except ProcessMetadataError as e:
-        _log.debug(f"skipping legacy browser cleanup, process metadata unavailable: {e}")
+        _log.debug(f'skipping legacy browser cleanup, process metadata unavailable: {e}')
         return True
     current = os.getpid()
     for pid, tokens in processes:
@@ -337,7 +337,7 @@ def _external_live_browser_exists():
             if not _is_descendant(pid, current):
                 return True
         except ProcessMetadataError as e:
-            _log.debug(f"skipping legacy browser cleanup, process metadata unavailable for pid {pid}: {e}")
+            _log.debug(f'skipping legacy browser cleanup, process metadata unavailable for pid {pid}: {e}')
             return True
     return False
 
@@ -351,7 +351,7 @@ def _sweep_root(root, now, grace_age, process_check=None):
     except FileNotFoundError:
         return
     except OSError as e:
-        _log.warning(f"browser temporary directory sweep failed for {root_path}: {e}")
+        _log.warning(f'browser temporary directory sweep failed for {root_path}: {e}')
         return
 
     for entry in entries:
@@ -376,7 +376,7 @@ def _sweep_root(root, now, grace_age, process_check=None):
         except FileNotFoundError:
             continue
         except Exception as e:
-            _log.warning(f"stale browser directory cleanup failed for {entry.path}: {e}")
+            _log.warning(f'stale browser directory cleanup failed for {entry.path}: {e}')
 
 
 def sweep_stale(now=None, grace_age=GRACE_AGE_SECONDS):
