@@ -1,6 +1,20 @@
 # CHANGELOG
 
 
+## v0.14.1 (2026-12-28)
+
+### Bug Fixes
+
+- Migrate from camoufox to pinned camoucat
+  ([#20](https://github.com/xAlexo/FirefoxReaderWebService/pull/20),
+  [`75fb0eb`](https://github.com/xAlexo/FirefoxReaderWebService/commit/75fb0ebe4beac119e067dbb24c962c8ba33bf358))
+
+Camoufox 0.5.6 expects camoufox-bin but current browser releases ship camoucat-bin, so every request
+  failed with CamoufoxNotInstalled. Migrate to camoucat==0.5.12, which pins browser beta.48 and
+  expects its renamed binary. Pin base images and uv in Dockerfile, verify launch_path at build
+  time, and disable vendor telemetry.
+
+
 ## v0.14.0 (2026-12-22)
 
 ### Features
