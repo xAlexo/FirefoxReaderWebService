@@ -36,3 +36,11 @@
 - Rationale: The project uses single quotes everywhere; without the setting `ruff format --check` fails on untouched code and reformatting creates noisy diffs.
 - Decided by: User ("я везде использую стиль с single").
 - Consequences: `ruff format` and `ruff format --check` match the existing style without quote churn; other projects need the same setting separately.
+
+## 2026-12-28 — Migrate from Camoufox to pinned Camoucat
+
+- Context: Camoufox 0.5.6 expects `camoufox-bin`, while current browser releases (starting with `159.0-beta.48`) ship `camoucat-bin`, so every browser launch failed with `CamoufoxNotInstalled` and flooded Bugsink.
+- Decision: Replace `camoufox` with `camoucat==0.5.12`, use its `Camoucat` API, disable vendor telemetry, and pin the Docker base images and uv version. `camoucat fetch` installs the browser paired with the package, and a build-time `launch_path()` check fails the image build when the binary is missing.
+- Rationale: Camoucat pins a compatible launcher and browser pair (`159.0-beta.48`), and the build-time check prevents a mispaired image from reaching production.
+- Decided by: User (chose option B).
+- Consequences: Browser cache lives under `/root/.cache/camoucat`; future browser upgrades must go through a `camoucat` package release.

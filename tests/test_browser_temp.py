@@ -108,6 +108,11 @@ def test_documented_cleanup_defaults_match_constants():
     assert browser_temp.SWEEP_INTERVAL_SECONDS == 15 * 60
 
 
+def test_camoucat_binary_is_recognized_as_browser_process():
+    tokens = ('/root/.cache/camoucat/browsers/official/159.0-beta.48-712e6b1c/camoucat-bin',)
+    assert browser_temp._looks_like_browser(tokens)
+
+
 def _stale_entry(root, name, age=browser_temp.GRACE_AGE_SECONDS + 60):
     path = root / name
     path.mkdir()

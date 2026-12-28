@@ -1,10 +1,10 @@
-"""Persistent Camoufox browser pool: a bounded queue feeds dedicated worker threads.
+"""Persistent Camoucat browser pool: a bounded queue feeds dedicated worker threads.
 
-Each worker thread owns one Camoufox browser for its whole life and reuses it
+Each worker thread owns one Camoucat browser for its whole life and reuses it
 across jobs; every job gets a fresh page via ``read_with_browser``. Job
 results are bridged back to the event loop with futures, so async callers
 await results while the synchronous browser stays pinned to its owning
-thread (Camoufox is synchronous and must not cross threads).
+thread (Camoucat is synchronous and must not cross threads).
 """
 
 import asyncio
@@ -13,14 +13,14 @@ import queue
 import threading
 
 import sentry_sdk
-from camoufox.sync_api import Camoufox
+from camoucat.sync_api import Camoucat
 from loguru import logger as _log
 
 from reader_web_service import browser_temp
 from reader_web_service.read_by_firefox import (
     _OPERATIONAL_EXCEPTIONS,
     MAX_ATTEMPTS,
-    _build_camoufox_kwargs,
+    _build_camoucat_kwargs,
     read_with_browser,
 )
 
@@ -117,7 +117,7 @@ class _Job:
 
 
 class BrowserPool:
-    """Bounded pool of persistent Camoufox browsers, one per dedicated worker thread."""
+    """Bounded pool of persistent Camoucat browsers, one per dedicated worker thread."""
 
     def __init__(self, size=None):
         self.size = _validated_size(size)
@@ -219,7 +219,7 @@ class BrowserPool:
                     # browser's whole life (ruling: rotation per launch, not
                     # per request).
                     local.artifact_dir = browser_temp.acquire_artifact_dir()
-                    local.cm = Camoufox(**_build_camoufox_kwargs(artifacts_dir=local.artifact_dir))
+                    local.cm = Camoucat(**_build_camoucat_kwargs(artifacts_dir=local.artifact_dir))
                     local.browser = local.cm.__enter__()
                 return read_with_browser(local.browser, job.url, reader=job.reader)
             except _OPERATIONAL_EXCEPTIONS as e:

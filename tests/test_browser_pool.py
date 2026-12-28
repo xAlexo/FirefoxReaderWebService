@@ -124,7 +124,7 @@ class PoolTestCase(unittest.IsolatedAsyncioTestCase):
         self.system_temp.mkdir()
         browser_temp.start_workspace(system_temp=self.system_temp)
         self.camoufox = FakeCamoufoxFactory()
-        self.enterContext(patch.object(browser_pool, 'Camoufox', self.camoufox))
+        self.enterContext(patch.object(browser_pool, 'Camoucat', self.camoufox))
         self.sentry = self.enterContext(patch.object(browser_pool, 'sentry_sdk'))
         self.pool = None
 
@@ -159,8 +159,9 @@ class FakeCamoufoxPoolTests(PoolTestCase):
         launch = self.camoufox.launches[0]
         self.assertEqual(len(launch.browser.pages), 3)
         self.assertFalse(launch.exited, 'a healthy browser must stay open for the next request')
-        # launch kwargs still flow through the existing Camoufox kwargs helper
+        # launch kwargs still flow through the existing Camoucat kwargs helper
         self.assertTrue(self.camoufox.kwargs[0].get('headless'))
+        self.assertIs(self.camoufox.kwargs[0].get('telemetry'), False, 'vendor telemetry must stay off')
         # the image only ships Linux font groups, so the claimed OS must be Linux
         self.assertEqual(self.camoufox.kwargs[0].get('os'), 'linux')
         self.assertFalse(self.sentry.capture_exception.called)
@@ -354,7 +355,7 @@ class FakeCamoufoxPoolTests(PoolTestCase):
 
         factory = LeakyFactory()
         with (
-            patch.object(browser_pool, 'Camoufox', factory),
+            patch.object(browser_pool, 'Camoucat', factory),
             patch.object(browser_temp, '_live_process_references', lambda path: False),
             patch.object(browser_temp, '_external_live_browser_exists', lambda: False),
         ):
