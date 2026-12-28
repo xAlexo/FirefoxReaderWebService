@@ -232,7 +232,7 @@ def _looks_like_browser(tokens):
     for token in tokens:
         lowered = token.lower()
         name = os.path.basename(lowered)
-        if 'firefox' in name or 'camoufox' in name:
+        if 'firefox' in name or 'camoufox' in name or 'camoucat' in name:
             return True
         if '/playwright/driver/' in lowered or 'playwright-core' in lowered:
             return True

@@ -1,6 +1,6 @@
 # FirefoxReaderWebService
 
-FastAPI web service that uses headless Camoufox — an anti-detect Firefox fork (via Playwright) — to scrape web pages through a reader-style parser or as raw HTML. Runs inside Docker with Tor for anonymity.
+FastAPI web service that uses headless Camoucat (formerly Camoufox) — an anti-detect Firefox fork (via Playwright) — to scrape web pages through a reader-style parser or as raw HTML. Runs inside Docker with Tor for anonymity.
 
 ## Endpoints
 
@@ -65,4 +65,4 @@ uv sync --no-dev
 uv run uvicorn reader_web_service:app --host 0.0.0.0 --port 8095
 ```
 
-Requires the Camoufox browser binary: `uv run python -m camoufox fetch`. The Docker image handles this automatically.
+Requires the Camoucat browser binary: `uv run python -m camoucat fetch`. The Docker image handles this automatically.

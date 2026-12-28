@@ -79,7 +79,7 @@ def patched_camoufox(tmp_path):
     system_temp.mkdir()
     browser_temp.start_workspace(system_temp=system_temp)
     try:
-        with patch('reader_web_service.read_by_firefox.Camoufox') as mock_cm:
+        with patch('reader_web_service.read_by_firefox.Camoucat') as mock_cm:
             mock_cm.browsers = []  # queue: tests pre-seed browsers here
             mock_cm.entered = []  # history: every browser actually entered
             mock_cm.exited = []  # history: every browser actually exited
@@ -550,7 +550,7 @@ def test_read_with_browser_does_not_launch_browser():
     b = MagicMock()
     b.new_page.return_value = _good_page()
 
-    with patch.object(mod, 'Camoufox') as mock_cm:
+    with patch.object(mod, 'Camoucat') as mock_cm:
         mod.read_with_browser(b, 'https://example.com', reader=False)
         assert not mock_cm.called, 'read_with_browser must not launch a browser'
 

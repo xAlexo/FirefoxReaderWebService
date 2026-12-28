@@ -2,7 +2,7 @@ import json
 from urllib.parse import urlparse
 
 import sentry_sdk
-from camoufox.sync_api import Camoufox
+from camoucat.sync_api import Camoucat
 from loguru import logger as _log
 from playwright.sync_api import Error as PlaywrightError
 
@@ -37,8 +37,8 @@ _READABILITY_PARSE = """
 """
 
 
-def _build_camoufox_kwargs(artifacts_dir=None):
-    """Build Camoufox launch kwargs: headless, blocked images, SOCKS5 proxy.
+def _build_camoucat_kwargs(artifacts_dir=None):
+    """Build Camoucat launch kwargs: headless, blocked images, SOCKS5 proxy.
 
     When a proxy is configured (default ``socks5h://127.0.0.1:9050`` from
     ``TOR_PROXY``), the browser routes all traffic through the local Tor
@@ -48,7 +48,13 @@ def _build_camoufox_kwargs(artifacts_dir=None):
     at the Tor proxy, preventing DNS leaks.
     """
     # The Docker image ships only the Linux font groups (see Dockerfile).
-    kwargs = {'headless': True, 'block_images': True, 'i_know_what_im_doing': True, 'os': 'linux'}
+    kwargs = {
+        'headless': True,
+        'block_images': True,
+        'i_know_what_im_doing': True,
+        'os': 'linux',
+        'telemetry': False,
+    }
     if artifacts_dir is not None:
         kwargs['artifacts_dir'] = str(artifacts_dir)
 
@@ -75,7 +81,7 @@ def _build_camoufox_kwargs(artifacts_dir=None):
         # socks5h:// (remote DNS) is not a Playwright scheme; emulate it via
         # the Firefox preference so DNS resolves at the Tor proxy, not locally.
         kwargs['firefox_user_prefs'] = {'network.proxy.socks_remote_dns': True}
-        _log.debug(f'Camoufox SOCKS5 proxy: {host}:{port}')
+        _log.debug(f'Camoucat SOCKS5 proxy: {host}:{port}')
 
     return kwargs
 
@@ -152,16 +158,16 @@ def read_by_firefox(url, reader=True):
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         artifacts_dir = browser_temp.acquire_artifact_dir()
-        # ponytail: Camoufox() is a context manager — its __enter__ can raise
+        # ponytail: Camoucat() is a context manager — its __enter__ can raise
         # a PlaywrightError during launch (transient browser startup race),
-        # and camoufox's own __enter__ teardown prevents session leaks (daijro/
+        # and its own __enter__ teardown prevents session leaks (daijro/
         # camoufox#82). The constructor MUST sit inside the try/except
         # _OPERATIONAL_EXCEPTIONS block so it retries on a fresh browser
         # instead of escaping to the caller as a 500 + Sentry bug (matches
         # the Bugsink FIREFOX_READER_WEB_SERVICE-8 fix). The `with` block
         # guarantees browser close even when navigation raises.
         try:
-            with Camoufox(**_build_camoufox_kwargs(artifacts_dir)) as browser:
+            with Camoucat(**_build_camoucat_kwargs(artifacts_dir)) as browser:
                 return read_with_browser(browser, url, reader=reader)
         except _OPERATIONAL_EXCEPTIONS as e:
             # Operational failures (timeout, neterror, closed context) — retry
