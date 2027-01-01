@@ -16,6 +16,7 @@ jobs:
     permissions:
       id-token: write
       contents: write
+      pull-requests: read
     outputs:
       released: ${{ steps.semantic-release.outputs.released }}
       tag: ${{ steps.semantic-release.outputs.tag }}
@@ -32,7 +33,7 @@ jobs:
         id: semantic-release
         uses: python-semantic-release/python-semantic-release@v9
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ github.token }}
 
   publish:
     needs: release
@@ -56,7 +57,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
 
       - name: Extract Docker metadata
         id: meta
