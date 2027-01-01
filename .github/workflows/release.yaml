@@ -16,6 +16,7 @@ jobs:
     permissions:
       id-token: write
       contents: write
+      pull-requests: read
     outputs:
       released: ${{ steps.semantic-release.outputs.released }}
       tag: ${{ steps.semantic-release.outputs.tag }}
